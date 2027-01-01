@@ -165,9 +165,12 @@ open class DotnetCatalogSource(val targetArch: GuestArch = GuestArch.ARM64) : Ca
 
     companion object {
         const val INDEX = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
-        /** tModLoader targets .NET 8, so only the 8.0 channel is offered. */
+        /** Default channel for tModLoader 1.4.4 (net8.0). */
         const val CHANNEL = "8.0"
-        val CHANNELS = listOf(CHANNEL)
+        /** Channel for tModLoader 1.4.5+ (net10.0) and .NET 10 mods. */
+        const val CHANNEL_NET10 = "10.0"
+        /** Both .NET 8.0 (tML 1.4.4) and .NET 10.0 (tML 1.4.5+) are offered. */
+        val CHANNELS = listOf(CHANNEL, CHANNEL_NET10)
         const val RUNTIME_FILE = "dotnet-runtime-linux-arm64.tar.gz"
     }
 }

@@ -156,9 +156,10 @@ class DesktopInstallers(private val paths: DesktopPaths) {
                 staging.deleteRecursively()
             }
 
-            // Ensure .NET 8 is available right away so first Start works smoothly.
+            // Ensure the required .NET channel (8.0 for 1.4.4, 10.0 for 1.4.5+) is ready.
+            val requiredChannel = detectRequiredDotnetChannel(paths.tmlDir)
             val dotnetNote = runCatching {
-                val dotnet = ensureDotnet8(onProgress)
+                val dotnet = ensureDotnet(requiredChannel, onProgress)
                 " " + resString(Res.string.dinst_dotnet_ready, dotnet.name)
             }.getOrElse { " " + resString(Res.string.dinst_dotnet_retry, it.message) }
 
@@ -169,13 +170,35 @@ class DesktopInstallers(private val paths: DesktopPaths) {
         }
     }
 
-    /**
-     * Finds a working .NET 8 runtime on the PC (private install first, then system PATH / default
-     * install locations). If none exists, downloads Microsoft's official .NET 8 runtime archive.
-     */
-    fun ensureDotnet8(onProgress: (InstallProgress) -> Unit = {}): File {
-        findExistingDotnet8()?.let { return it }
+    /** Reads `tModLoader.runtimeconfig.json` to pick "10.0" for 1.4.5+ or "8.0" for 1.4.4. */
+    fun detectRequiredDotnetChannel(tmlDir: File = paths.tmlDir): String = runCatching {
+        val cfg = File(tmlDir, "tModLoader.runtimeconfig.json")
+        if (!cfg.isFile) return@runCatching "8.0"
+        val options = JSONObject(cfg.readText(Charsets.UTF_8)).optJSONObject("runtimeOptions")
+            ?: return@runCatching "8.0"
+        val version = options.optJSONObject("framework")?.optString("version")
+            ?: options.optJSONArray("frameworks")?.optJSONObject(0)?.optString("version")
+            ?: return@runCatching "8.0"
+        val parts = version.split('.')
+        if (parts.size >= 2 && parts[0].toIntOrNull() != null && parts[1].toIntOrNull() != null) {
+            "${parts[0]}.${parts[1]}"
+        } else {
+            "8.0"
+        }
+    }.getOrDefault("8.0")
 
+    fun ensureDotnet8(onProgress: (InstallProgress) -> Unit = {}): File = ensureDotnet("8.0", onProgress)
+
+    /**
+     * Finds a working .NET [channel] runtime on the PC (private install first, then system PATH /
+     * default install locations). If none exists, downloads Microsoft's official runtime archive.
+     */
+    fun ensureDotnet(channel: String = "8.0", onProgress: (InstallProgress) -> Unit = {}): File {
+        findExistingDotnet(channel)?.let { return it }
+
+        val targetDir = paths.dotnetDirForChannel(channel)
+        val targetBin = paths.dotnetBinaryForChannel(channel)
+        val majorTag = channel.substringBefore('.').ifBlank { "8" }
         val rid = paths.dotnetRid()
         val ext = if (paths.os == DesktopOs.WINDOWS) "zip" else "tar.gz"
         val indexText = getText(DOTNET_INDEX_URL)
@@ -183,7 +206,7 @@ class DesktopInstallers(private val paths: DesktopPaths) {
         var releasesJsonUrl: String? = null
         for (i in 0 until channels.length()) {
             val ch = channels.getJSONObject(i)
-            if (ch.optString("channel-version") == "8.0") {
+            if (ch.optString("channel-version") == channel) {
                 releasesJsonUrl = ch.optString("releases.json")
                 break
             }
@@ -213,11 +236,11 @@ class DesktopInstallers(private val paths: DesktopPaths) {
         val url = downloadUrl?.takeIf { it.isNotBlank() }
             ?: throw IOException(resString(Res.string.dinst_dotnet_not_found_rid, rid))
 
-        val archive = File(paths.runtimesDir, "dotnet8.download.$ext")
+        val archive = File(paths.runtimesDir, "dotnet$majorTag.download.$ext")
         paths.runtimesDir.mkdirs()
         try {
             downloadFile(url, archive, fileName ?: "dotnet-runtime", onProgress)
-            val staging = File(paths.runtimesDir, "dotnet8.staging")
+            val staging = File(paths.runtimesDir, "dotnet$majorTag.staging")
             staging.deleteRecursively()
             staging.mkdirs()
             if (ext == "zip") {
@@ -229,20 +252,24 @@ class DesktopInstallers(private val paths: DesktopPaths) {
             if (!bin.isFile) throw IOException(resString(Res.string.dinst_dotnet_archive_missing_bin, bin.name))
             if (paths.os != DesktopOs.WINDOWS) bin.setExecutable(true, false)
 
-            paths.dotnetDir.deleteRecursively()
-            if (!staging.renameTo(paths.dotnetDir)) {
-                staging.copyRecursively(paths.dotnetDir, overwrite = true)
+            targetDir.deleteRecursively()
+            if (!staging.renameTo(targetDir)) {
+                staging.copyRecursively(targetDir, overwrite = true)
                 staging.deleteRecursively()
             }
-            return paths.dotnetBinary
+            return targetBin
         } finally {
             archive.delete()
         }
     }
 
-    fun findExistingDotnet8(): File? {
-        if (paths.dotnetBinary.isFile && hasDotnet8Runtime(paths.dotnetBinary)) {
-            return paths.dotnetBinary
+    fun findExistingDotnet8(): File? = findExistingDotnet("8.0")
+
+    fun findExistingDotnet(channel: String = "8.0"): File? {
+        val majorPrefix = channel.substringBefore('.').ifBlank { "8" } + "."
+        val privateBin = paths.dotnetBinaryForChannel(channel)
+        if (privateBin.isFile && hasDotnetRuntime(privateBin, majorPrefix)) {
+            return privateBin
         }
         val exeName = if (paths.os == DesktopOs.WINDOWS) "dotnet.exe" else "dotnet"
         val candidates = LinkedHashSet<File>()
@@ -266,7 +293,7 @@ class DesktopInstallers(private val paths: DesktopPaths) {
                 candidates.add(File("/opt/homebrew/bin/dotnet"))
             }
         }
-        return candidates.firstOrNull { it.isFile && hasDotnet8Runtime(it) }
+        return candidates.firstOrNull { it.isFile && hasDotnetRuntime(it, majorPrefix) }
     }
 
     /** Ensures native `frpc` / `frpc.exe` is installed for Public IP hosting. */
@@ -337,13 +364,13 @@ class DesktopInstallers(private val paths: DesktopPaths) {
         }
     }
 
-    private fun hasDotnet8Runtime(binary: File): Boolean = runCatching {
+    private fun hasDotnetRuntime(binary: File, majorPrefix: String): Boolean = runCatching {
         val proc = ProcessBuilder(binary.absolutePath, "--list-runtimes")
             .redirectErrorStream(true)
             .start()
         val output = proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         proc.waitFor()
-        output.lineSequence().any { it.trim().startsWith("Microsoft.NETCore.App 8.") }
+        output.lineSequence().any { it.trim().startsWith("Microsoft.NETCore.App $majorPrefix") }
     }.getOrDefault(false)
 
     private fun extractZip(archive: File, destDir: File) {

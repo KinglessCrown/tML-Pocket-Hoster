@@ -45,7 +45,7 @@ class InstallationsOverviewTest {
         val sections = InstallationsOverview.build(catalog, emptyList(), emptyList(), ARM64_DEVICE)
         assertEquals(ComponentCategory.entries.toList(), sections.map { it.category })
         assertEquals(listOf("debian-13"), sections[0].lines.map { it.key })
-        assertEquals(listOf("dotnet-8.0"), sections[1].lines.map { it.key })
+        assertEquals(listOf("dotnet-8.0", "dotnet-10.0"), sections[1].lines.map { it.key })
     }
 
     @Test

@@ -32,6 +32,7 @@ object WorkshopBridgeLaunch {
         put("DOTNET_GCConserveMemory", "9")
         put("DOTNET_GCHighMemPercent", "0x46")
         put("DOTNET_TieredPGO", "0")
+        put("DOTNET_ROLL_FORWARD", "Major")
         put("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
         put("DOTNET_NOLOGO", "1")
         put("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1")

@@ -368,7 +368,7 @@ class RecommendationEngine(private val data: CompatibilityData) {
             var status = entry.status
             if (entry.runtimeType == RuntimeType.DOTNET) {
                 val channel = installedNeed?.let(InstallationsOverview::channelOfVersion) ?: entry.runtimeVersion
-                if (channel != DotnetSource.CHANNEL) status = CompatStatus.UNSUPPORTED
+                if (channel !in DotnetSource.CHANNELS) status = CompatStatus.UNSUPPORTED
             }
             if (!input.device.archs.any { it in entry.supportedArchs }) status = CompatStatus.UNSUPPORTED
             RuntimeOption(entry, status, runtimeInstallable(entry))
@@ -383,15 +383,15 @@ class RecommendationEngine(private val data: CompatibilityData) {
         }
         val reason = when {
             best == null -> AppStrings.get(R.string.rec_no_data_version)
-            best.entry.runtimeType == RuntimeType.DOTNET && channel != DotnetSource.CHANNEL ->
-                AppStrings.get(R.string.rec_needs_other_dotnet, channel, DotnetSource.CHANNEL, best.entry.reason)
+            best.entry.runtimeType == RuntimeType.DOTNET && channel !in DotnetSource.CHANNELS ->
+                AppStrings.get(R.string.rec_needs_other_dotnet, channel, DotnetSource.CHANNELS.joinToString("/"), best.entry.reason)
             else -> best.entry.reason
         }
         return Assessment(version, options, best, best?.status ?: CompatStatus.UNKNOWN, channel, reason)
     }
 
     private fun runtimeInstallable(entry: CompatEntry): Boolean = when (entry.runtimeType) {
-        RuntimeType.DOTNET -> entry.runtimeVersion == DotnetSource.CHANNEL
+        RuntimeType.DOTNET -> entry.runtimeVersion in DotnetSource.CHANNELS
         RuntimeType.MONO -> data.runtimes.firstOrNull { it.runtimeType == RuntimeType.MONO }?.installableInApp == true
         RuntimeType.MONO_BUNDLED -> false
     }
@@ -419,7 +419,7 @@ class RecommendationEngine(private val data: CompatibilityData) {
             ServerSoftware.TMODLOADER -> {
                 val usable = candidates.filter {
                     val a = assessments[it.version]
-                    a != null && a.status.rank >= CompatStatus.UNVERIFIED.rank && a.runtimeChannel == DotnetSource.CHANNEL
+                    a != null && a.status.rank >= CompatStatus.UNVERIFIED.rank && a.runtimeChannel in DotnetSource.CHANNELS
                 }
                 val pick = usable.firstOrNull { !it.prerelease } ?: usable.firstOrNull()
                 if (pick == null) {
@@ -561,7 +561,7 @@ class RecommendationEngine(private val data: CompatibilityData) {
                     }
                     .filter { VersionOrder.compare(it.version, minimum) >= 0 }
                     .maxWithOrNull { a, b -> VersionOrder.compare(a.version, b.version) }
-                val offered = channel == DotnetSource.CHANNEL
+                val offered = channel in DotnetSource.CHANNELS
                 val artifact = if (offered) {
                     catalogEntry(input, ComponentId.DOTNET_RUNTIME)?.artifacts
                         ?.filter { it.channel == channel || InstallationsOverview.channelOfVersion(it.version) == channel }

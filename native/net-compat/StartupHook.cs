@@ -2,22 +2,26 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 
 /// <summary>
 /// Lightweight DOTNET_STARTUP_HOOKS shim loaded by CoreCLR before tModLoader.dll Main().
 ///
-/// Universally resolves cross-version runtime & host mismatches when mods built against newer
-/// .NET 9/10 / C# 13-14 / tModLoader preview SDKs run on tModLoader's .NET 8 runtime:
-/// 1. `System.Runtime` v9/v10+: loads `PocketHoster.Net10Runtime.dll` (a full TypeForwardedTo
-///    facade to .NET 8's implementation assemblies PLUS polyfills for C# 13/14 / .NET 9-10
-///    types such as ExtensionMarkerAttribute, OverloadResolutionPriorityAttribute,
-///    ParamCollectionAttribute, UnsafeAccessorTypeAttribute, and System.Threading.Lock) into
-///    a private AssemblyLoadContext with a real on-disk Location for MetadataLoadContext.
-/// 2. Other higher-major BCL assemblies (`System.*`, `Microsoft.CSharp`, etc.): redirects to
-///    the running .NET 8 runtime's BCL assembly of the same simple name.
+/// Universally resolves cross-version runtime & host mismatches when mods built against other
+/// .NET target frameworks (.NET Framework 4.x, .NET 6/7/8/9/10/11, C# 13-14, or preview SDKs)
+/// run on tModLoader's .NET 8 or .NET 10 runtime:
+/// 1. Higher-major `System.Runtime` (e.g. v9/v10/v11 on .NET 8): loads `PocketHoster.Net10Runtime.dll`
+///    (Version=11.0.0.0 TypeForwardedTo facade + C# 13/14 polyfills) into a private ALC with a
+///    real on-disk Location for tModLoader's MetadataLoadContext.
+/// 2. Any other BCL assembly (`System.*`, `Microsoft.CSharp`, `Microsoft.VisualBasic*`,
+///    `Microsoft.Win32.*`, `netstandard`, `mscorlib`, `System.Private.CoreLib`) of any mismatched
+///    version (4.x, 6, 7, 8, 9, 10, 11): redirects to the running runtime's Default ALC assembly.
 /// 3. Host / tModLoader assemblies (`log4net`, `Newtonsoft.Json`, `ReLogic`, `FNA`, `MonoMod.*`,
 ///    etc.): redirects mismatched versions to the already-loaded host assembly in Default ALC.
+/// 4. Automatically attaches a static Resolving handler to custom AssemblyLoadContexts (such as
+///    tModLoader's collectible ModLoadContext) using ConditionalWeakTable so unloadable ALCs
+///    remain fully GC-collectible.
 /// </summary>
 internal static class StartupHook
 {
@@ -32,6 +36,8 @@ internal static class StartupHook
     private static Assembly _net10RuntimeFacade;
     private static Net10FacadeLoadContext _facadeAlc;
     private static readonly ConcurrentDictionary<string, byte> Announced = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConditionalWeakTable<AssemblyLoadContext, object> AttachedContexts = new();
+    private static readonly object AttachedSentinel = new();
 
     private sealed class Net10FacadeLoadContext : AssemblyLoadContext
     {
@@ -42,7 +48,7 @@ internal static class StartupHook
         protected override Assembly Load(AssemblyName assemblyName)
         {
             // Delegate every TypeForwardedTo target (System.Private.CoreLib, etc.) directly to
-            // Default ALC so all runtime types keep 100% identity equality with .NET 8 & tML.
+            // Default ALC so all runtime types keep 100% identity equality with the host runtime.
             return null;
         }
     }
@@ -56,6 +62,16 @@ internal static class StartupHook
         {
             AssemblyLoadContext.Default.Resolving += OnDefaultResolving;
             AppDomain.CurrentDomain.AssemblyResolve += OnDomainAssemblyResolve;
+            AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
+
+            foreach (AssemblyLoadContext existing in AssemblyLoadContext.All)
+            {
+                AttachToCustomContext(existing);
+            }
+
+            string facadePath = GetFacadePathIfPresent();
+            Console.WriteLine(
+                $"[PocketHoster.NetCompat] Active on .NET {Environment.Version} (Net10Facade={(facadePath != null ? "ready" : "missing")})");
         }
         catch
         {
@@ -63,9 +79,39 @@ internal static class StartupHook
         }
     }
 
+    private static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args)
+    {
+        try
+        {
+            Assembly loaded = args?.LoadedAssembly;
+            if (loaded == null || loaded.IsDynamic)
+                return;
+            AttachToCustomContext(AssemblyLoadContext.GetLoadContext(loaded));
+        }
+        catch
+        {
+        }
+    }
+
+    private static void AttachToCustomContext(AssemblyLoadContext alc)
+    {
+        if (alc == null || alc == AssemblyLoadContext.Default || ReferenceEquals(alc, _facadeAlc))
+            return;
+        if (AttachedContexts.TryGetValue(alc, out _))
+            return;
+        AttachedContexts.AddOrUpdate(alc, AttachedSentinel);
+        // Static delegate does not capture `alc`, so collectible ALCs (ModLoadContext) can still unload.
+        alc.Resolving += OnCustomAlcResolving;
+    }
+
     private static Assembly OnDefaultResolving(AssemblyLoadContext alc, AssemblyName requested)
     {
-        return TryResolveCompat(alc ?? AssemblyLoadContext.Default, requested);
+        return TryResolveCompat(requested, isCustomContext: false);
+    }
+
+    private static Assembly OnCustomAlcResolving(AssemblyLoadContext alc, AssemblyName requested)
+    {
+        return TryResolveCompat(requested, isCustomContext: true);
     }
 
     private static Assembly OnDomainAssemblyResolve(object sender, ResolveEventArgs args)
@@ -74,7 +120,7 @@ internal static class StartupHook
             return null;
         try
         {
-            return TryResolveCompat(AssemblyLoadContext.Default, new AssemblyName(args.Name));
+            return TryResolveCompat(new AssemblyName(args.Name), isCustomContext: false);
         }
         catch
         {
@@ -82,7 +128,7 @@ internal static class StartupHook
         }
     }
 
-    private static Assembly TryResolveCompat(AssemblyLoadContext alc, AssemblyName requested)
+    private static Assembly TryResolveCompat(AssemblyName requested, bool isCustomContext)
     {
         if (_resolving || requested == null || string.IsNullOrEmpty(requested.Name))
             return null;
@@ -90,9 +136,8 @@ internal static class StartupHook
         string simpleName = requested.Name;
         Version reqVer = requested.Version;
 
-        // 1. For System.Runtime v9/v10+ (higher major than running .NET 8), serve our dedicated
-        //    Net10Runtime facade FIRST so C# 13/14 types like ExtensionMarkerAttribute resolve
-        //    without throwing TypeLoadException on .NET 8's System.Runtime.dll.
+        // 1. Higher-major System.Runtime (e.g. .NET 9/10/11 mods on .NET 8): serve our v11.0.0.0
+        //    facade FIRST so C# 13/14 types (ExtensionMarkerAttribute, Lock, etc.) resolve cleanly.
         if (reqVer != null &&
             reqVer.Major > Environment.Version.Major &&
             simpleName.Equals("System.Runtime", StringComparison.OrdinalIgnoreCase))
@@ -100,13 +145,28 @@ internal static class StartupHook
             Assembly facade = GetOrLoadNet10Facade();
             if (facade != null)
             {
-                AnnounceOnce(simpleName, reqVer, "Net10Facade v10.0.0.0");
+                AnnounceOnce(simpleName, reqVer, $"Net10Facade v{facade.GetName().Version}");
                 return facade;
             }
         }
 
-        // 2. Check assemblies already loaded in AssemblyLoadContext.Default (host & tML libraries
-        //    such as log4net, Newtonsoft.Json, ReLogic, FNA, MonoMod.*, and .NET 8 BCL).
+        // 2. Direct CoreLib match for any version.
+        if (simpleName.Equals("System.Private.CoreLib", StringComparison.OrdinalIgnoreCase))
+        {
+            Assembly coreLib = typeof(object).Assembly;
+            AnnounceOnce(simpleName, reqVer, $"v{coreLib.GetName().Version}");
+            return coreLib;
+        }
+
+        bool isBcl = IsBclAssembly(simpleName);
+        bool isKnownHost = IsKnownHostAssembly(simpleName);
+
+        // In custom ALCs (e.g. tModLoader ModLoadContext), only intercept BCL & known host
+        // assemblies so mod-to-mod dependency loading is never altered.
+        if (isCustomContext && !isBcl && !isKnownHost)
+            return null;
+
+        // 3. Reuse already-loaded host / BCL assemblies in Default ALC when versions differ.
         if (reqVer != null)
         {
             Assembly loadedHost = FindLoadedDefaultAssembly(simpleName);
@@ -121,16 +181,15 @@ internal static class StartupHook
             }
         }
 
-        // 3. Redirect other higher-major BCL assemblies or known tModLoader host assemblies.
-        bool isHigherBcl = reqVer != null && reqVer.Major > Environment.Version.Major && IsBclAssembly(simpleName);
-        bool isKnownHost = reqVer != null && IsKnownHostAssembly(simpleName);
-        if (!isHigherBcl && !isKnownHost)
+        // 4. Redirect any BCL assembly (4.x, 6, 7, 8, 9, 10, 11) or known host assembly by simple
+        //    name through Default ALC so CoreCLR TPA binds the running runtime's implementation.
+        if (!isBcl && !isKnownHost)
             return null;
 
         _resolving = true;
         try
         {
-            Assembly resolved = alc.LoadFromAssemblyName(new AssemblyName(simpleName));
+            Assembly resolved = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(simpleName));
             if (resolved != null)
             {
                 Version resolvedVer = resolved.GetName().Version;
@@ -148,6 +207,25 @@ internal static class StartupHook
         }
     }
 
+    private static string GetFacadePathIfPresent()
+    {
+        try
+        {
+            string hookLoc = typeof(StartupHook).Assembly.Location;
+            if (string.IsNullOrEmpty(hookLoc))
+                return null;
+            string dir = Path.GetDirectoryName(hookLoc);
+            if (string.IsNullOrEmpty(dir))
+                return null;
+            string facadePath = Path.Combine(dir, Net10RuntimeFileName);
+            return File.Exists(facadePath) ? facadePath : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static Assembly GetOrLoadNet10Facade()
     {
         if (_facadeAttempted)
@@ -161,14 +239,8 @@ internal static class StartupHook
 
             try
             {
-                string hookLoc = typeof(StartupHook).Assembly.Location;
-                if (string.IsNullOrEmpty(hookLoc))
-                    return null;
-                string dir = Path.GetDirectoryName(hookLoc);
-                if (string.IsNullOrEmpty(dir))
-                    return null;
-                string facadePath = Path.Combine(dir, Net10RuntimeFileName);
-                if (!File.Exists(facadePath))
+                string facadePath = GetFacadePathIfPresent();
+                if (facadePath == null)
                     return null;
 
                 _facadeAlc = new Net10FacadeLoadContext();
@@ -206,7 +278,8 @@ internal static class StartupHook
         string key = $"{simpleName}:{reqVer}";
         if (Announced.TryAdd(key, 0))
         {
-            Console.WriteLine($"[PocketHoster.NetCompat] Redirected {simpleName} v{reqVer} -> {targetLabel}");
+            string verPart = reqVer != null ? $" v{reqVer}" : "";
+            Console.WriteLine($"[PocketHoster.NetCompat] Redirected {simpleName}{verPart} -> {targetLabel}");
         }
     }
 
@@ -219,7 +292,8 @@ internal static class StartupHook
             || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Microsoft.CSharp", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Microsoft.VisualBasic", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("Microsoft.VisualBasic.", StringComparison.OrdinalIgnoreCase);
+            || name.StartsWith("Microsoft.VisualBasic.", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Microsoft.Win32.", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsKnownHostAssembly(string name)
@@ -234,6 +308,9 @@ internal static class StartupHook
             || name.Equals("NVorbis", StringComparison.OrdinalIgnoreCase)
             || name.Equals("StbImageSharp", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Steamworks.NET", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("MonoMod.", StringComparison.OrdinalIgnoreCase);
+            || name.Equals("RailSDK.Net", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("MonoMod.", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Mono.Cecil", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Mono.Cecil.", StringComparison.OrdinalIgnoreCase);
     }
 }

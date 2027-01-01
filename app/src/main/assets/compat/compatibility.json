@@ -17,6 +17,18 @@
     },
     {
       "runtimeType": "dotnet",
+      "runtimeVersion": "10.0",
+      "supportPhase": "active",
+      "eolDate": "2028-11-14",
+      "installableInApp": true,
+      "note": "Microsoft release metadata lists .NET 10.0 as an active LTS channel supported until 2028-11-14 (used by tModLoader 1.4.5+).",
+      "sources": [
+        "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+      ],
+      "lastVerified": "2026-12-20"
+    },
+    {
+      "runtimeType": "dotnet",
       "runtimeVersion": "6.0",
       "supportPhase": "eol",
       "eolDate": "2024-11-12",

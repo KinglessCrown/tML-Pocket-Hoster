@@ -77,10 +77,9 @@ class CompatibilityDataTest {
     }
 
     @Test
-    fun onlyDotnet8IsOfferedAsInstallableDotnet() {
+    fun dotnet8And10AreOfferedAsInstallableDotnet() {
         val installable = data.runtimes.filter { it.runtimeType == RuntimeType.DOTNET && it.installableInApp }.map { it.runtimeVersion }
-        assertEquals(listOf("8.0"), installable)
-        assertTrue(data.runtimes.none { it.runtimeVersion.startsWith("10") })
+        assertEquals(listOf("8.0", "10.0"), installable)
         // Mono is a distribution package, installed with apt inside the Linux environment.
         assertTrue(data.runtimes.first { it.runtimeType == RuntimeType.MONO }.installableInApp)
     }

@@ -63,6 +63,14 @@ class DesktopPaths(
     val tmlImportZip: File get() = File(rootDir, "tModLoader.zip")
     val dotnetDir: File get() = File(runtimesDir, "dotnet8")
     val dotnetBinary: File get() = File(dotnetDir, if (os == DesktopOs.WINDOWS) "dotnet.exe" else "dotnet")
+
+    fun dotnetDirForChannel(channel: String): File {
+        val major = channel.substringBefore('.').ifBlank { "8" }
+        return if (major == "8") dotnetDir else File(runtimesDir, "dotnet$major")
+    }
+
+    fun dotnetBinaryForChannel(channel: String): File =
+        File(dotnetDirForChannel(channel), if (os == DesktopOs.WINDOWS) "dotnet.exe" else "dotnet")
     val frpDir: File get() = File(runtimesDir, "frpc")
     val frpBinary: File get() = File(frpDir, if (os == DesktopOs.WINDOWS) "frpc.exe" else "frpc")
     val snapshotsRootDir: File get() = File(rootDir, "snapshots")

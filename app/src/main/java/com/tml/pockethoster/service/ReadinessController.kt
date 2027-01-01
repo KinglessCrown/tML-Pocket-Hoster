@@ -58,7 +58,8 @@ object ReadinessController {
         } else {
             null
         }
-        val dotnet = LinuxTools.dotnet8(snapshot.installed, targetArch)
+        val preferredChannel = softwareInstall?.requiredDotnet?.let(com.tml.pockethoster.install.InstallationsOverview::channelOfVersion) ?: "8.0"
+        val dotnet = LinuxTools.dotnetForChannel(snapshot.installed, preferredChannel = preferredChannel, targetArch = targetArch, allowFallback = true)
         val runtimeNatives = if (server.software == ServerSoftware.TMODLOADER && dotnet != null && guest != null) {
             val dir = File(app.filesDir, dotnet.relativePath)
             runCatching { checker.check(dir, DotnetNatives.filesToCheck(dir), DotnetNatives.searchDirs(dir), DotnetNatives.optional) }.getOrNull()
@@ -106,7 +107,7 @@ object ReadinessController {
         val distro = server.linuxEnvironment?.component ?: return false
         if (server.software != ServerSoftware.TMODLOADER) return false
         val targetArch = LinuxTools.targetArch(context)
-        if (snapshot.installed.none { it.component == distro } || LinuxTools.dotnet8(snapshot.installed, targetArch) == null) return false
+        if (snapshot.installed.none { it.component == distro } || LinuxTools.dotnetAny(snapshot.installed, targetArch) == null) return false
         val set = DependencySets.get(distro, DependencySetId.DOTNET8) ?: return false
         val db = snapshot.distroPackages[distro] ?: return false
         if (DependencySets.missing(set, db).isNotEmpty()) return false

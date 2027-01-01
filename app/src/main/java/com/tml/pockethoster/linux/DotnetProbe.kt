@@ -47,6 +47,7 @@ object DotnetProbe {
         "DOTNET_ROOT" to ProotCommandBuilder.DOTNET_GUEST_DIR,
         "DOTNET_GCHeapHardLimit" to gcHeapHardLimit(totalRamBytes, is32Bit),
         "DOTNET_gcServer" to "0",
+        "DOTNET_ROLL_FORWARD" to "Major",
         "DOTNET_CLI_TELEMETRY_OPTOUT" to "1",
         "DOTNET_NOLOGO" to "1",
     )

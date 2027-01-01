@@ -98,15 +98,36 @@ object LinuxTools {
         return ProotRunner.availability(environment(context, ComponentId.DEBIAN_13), abis(), checkRootfs = false, appAbi = appAbi(context))
     }
 
-    /** The newest installed .NET 8.0 runtime matching [targetArch] (when known), the only channel the app uses. */
-    fun dotnet8(installed: List<InstalledComponent>, targetArch: GuestArch? = null): InstalledComponent? {
-        val candidates = installed.filter {
-            it.component == ComponentId.DOTNET_RUNTIME && InstallationsOverview.channelOf(it) == "8.0"
+    /** The newest installed .NET 8.0 runtime matching [targetArch] (when known). */
+    fun dotnet8(installed: List<InstalledComponent>, targetArch: GuestArch? = null): InstalledComponent? =
+        dotnetForChannel(installed, preferredChannel = "8.0", targetArch = targetArch, allowFallback = false)
+
+    /**
+     * Returns the newest installed .NET runtime matching [preferredChannel] (e.g. "8.0" or "10.0")
+     * and [targetArch]. When [allowFallback] is true and the preferred channel is not installed,
+     * falls back to any installed .NET runtime for [targetArch] (newest first).
+     */
+    fun dotnetForChannel(
+        installed: List<InstalledComponent>,
+        preferredChannel: String? = null,
+        targetArch: GuestArch? = null,
+        allowFallback: Boolean = true,
+    ): InstalledComponent? {
+        val all = installed.filter { it.component == ComponentId.DOTNET_RUNTIME }
+        val archMatched = if (targetArch != null) all.filter { it.architecture == targetArch.dpkgArch } else all
+        val pool = archMatched.ifEmpty { if (targetArch == null) all else emptyList() }
+        if (preferredChannel != null) {
+            pool.filter { InstallationsOverview.channelOf(it) == preferredChannel }
+                .maxWithOrNull { a, b -> VersionOrder.compare(a.version, b.version) }
+                ?.let { return it }
+            if (!allowFallback) return null
         }
-        val archMatched = if (targetArch != null) candidates.filter { it.architecture == targetArch.dpkgArch } else candidates
-        return (archMatched.ifEmpty { if (targetArch == null) candidates else emptyList() })
-            .maxWithOrNull { a, b -> VersionOrder.compare(a.version, b.version) }
+        return pool.maxWithOrNull { a, b -> VersionOrder.compare(a.version, b.version) }
     }
+
+    /** Prefers .NET 8.0 when installed (default tML 1.4.4 channel), falling back to .NET 10.0 or any installed runtime. */
+    fun dotnetAny(installed: List<InstalledComponent>, targetArch: GuestArch? = null): InstalledComponent? =
+        dotnetForChannel(installed, preferredChannel = "8.0", targetArch = targetArch, allowFallback = true)
 
     /** Copies the managed runtime check program from the APK assets, if this build has it. */
     fun runtimeCheckDir(context: Context): File? {
@@ -132,7 +153,7 @@ object LinuxTools {
     fun checkRuntime(context: Context, distro: ComponentId, installed: List<InstalledComponent>): RuntimeCheckRecord? {
         val app = context.applicationContext
         val arch = targetArch(app)
-        val dotnet = dotnet8(installed, arch) ?: return null
+        val dotnet = dotnetAny(installed, arch) ?: return null
         val dotnetDir = File(app.filesDir, dotnet.relativePath)
         val checkDir = runtimeCheckDir(app)
         val binds = listOfNotNull(DotnetProbe.bind(dotnetDir), checkDir?.let { Bind(it.absolutePath, DotnetProbe.CHECK_GUEST_DIR) })

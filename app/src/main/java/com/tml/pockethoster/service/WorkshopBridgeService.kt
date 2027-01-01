@@ -94,7 +94,7 @@ class WorkshopBridgeService : Service() {
             }
             val targetArch = LinuxTools.targetArch(this) ?: com.tml.pockethoster.linux.GuestArch.ARM64
             val installed = ManifestStore(InstallLayout(filesDir)).loadAll().filter { File(filesDir, it.relativePath).isDirectory }
-            val dotnet = LinuxTools.dotnet8(installed, targetArch)
+            val dotnet = LinuxTools.dotnetAny(installed, targetArch)
                 ?: throw IOException(AppStrings.get(R.string.workshop_dotnet_missing, targetArch.dotnetRid))
             val bridgeDir = extractBundledWorkshopBridge()
             if (!File(bridgeDir, WorkshopBridgeLaunch.ENTRY_DLL).isFile) {

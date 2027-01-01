@@ -440,12 +440,17 @@ class ServerHostService : Service() {
         val is32Bit = !targetArch.is64Bit
         val layout = InstallLayout(filesDir)
         val installed = ManifestStore(layout).loadAll().filter { File(filesDir, it.relativePath).isDirectory }
-        val dotnet = LinuxTools.dotnet8(installed, targetArch)
-            ?: return fail(getString(R.string.host_dotnet_not_installed, targetArch.dotnetRid))
-        val dotnetDir = File(filesDir, dotnet.relativePath)
-
         val tml = TmlPackageManager(this).resolveTmlVersion(server.version)
             ?: return fail(getString(R.string.host_no_tml_package))
+
+        val requiredChannel = runCatching {
+            val cfg = File(tml.installDir, "tModLoader.runtimeconfig.json")
+            if (cfg.isFile) com.tml.pockethoster.install.InstallationManager.parseRuntimeConfig(cfg.readText()) else null
+        }.getOrNull()?.let(com.tml.pockethoster.install.InstallationsOverview::channelOfVersion)
+            ?: com.tml.pockethoster.install.DotnetSource.CHANNEL
+        val dotnet = LinuxTools.dotnetForChannel(installed, preferredChannel = requiredChannel, targetArch = targetArch, allowFallback = true)
+            ?: return fail(getString(R.string.host_dotnet_not_installed, targetArch.dotnetRid))
+        val dotnetDir = File(filesDir, dotnet.relativePath)
 
         val copier = TmlServerCopier(filesDir)
         if (!copier.isCopyPresent(server.id)) {
@@ -481,11 +486,11 @@ class ServerHostService : Service() {
                 runCatching { assets.open(HideAndroidShim.NET_COMPAT_ASSET_PATH) }.getOrNull()
             }
         }.getOrNull()
-        runCatching {
+        val net10Facade = runCatching {
             HideAndroidShim.ensureNet10Runtime(shim.parentFile!!) {
                 runCatching { assets.open(HideAndroidShim.NET10_RUNTIME_ASSET_PATH) }.getOrNull()
             }
-        }
+        }.getOrNull()
         val serverDir = ServerRuntimePaths.serverDir(filesDir, server.id)
         ServerRuntimePaths.migrateExistingServerModsToLibrary(filesDir)
         val modRepo = ModRepository(
@@ -526,6 +531,10 @@ class ServerHostService : Service() {
         val frpSetup = prepareFrpTunnel(server, environment, installed)
         if (server.publicIp.enabled && frpSetup == null && !frpSkipped) return null
         appendLine("$APP ${distro.displayName} · .NET ${dotnet.version} · ${environment.rootfs.name}", isError = false)
+        appendLine(
+            "$APP NetCompat: ${if (netCompat != null) "enabled" else "not bundled"} · Net10Facade: ${if (net10Facade != null) "ready" else "absent"}",
+            isError = false,
+        )
         val gcConserve = TmlLinuxLaunch.gcConserveMemoryLevel(totalRam, is32Bit = is32Bit)
         appendLine(
             "$APP " + getString(

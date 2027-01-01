@@ -98,6 +98,7 @@ class DesktopPortTest {
         assertNull(lowSpec.envOverrides["DOTNET_GCDynamicAdaptationMode"])
         assertEquals("9", lowSpec.envOverrides["DOTNET_GCConserveMemory"])
         assertEquals("41", lowSpec.envOverrides["DOTNET_GCHighMemPercent"])
+        assertEquals("Major", lowSpec.envOverrides["DOTNET_ROLL_FORWARD"])
         assertEquals("0", lowSpec.envOverrides["DOTNET_TieredPGO"])
         assertEquals("60000000", lowSpec.envOverrides["DOTNET_GCHeapHardLimit"])
 

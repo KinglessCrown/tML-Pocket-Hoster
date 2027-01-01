@@ -88,7 +88,7 @@ object LinuxSelfTestController {
         if (!lock.tryLock()) return SelfTestState.Refused(AppStrings.get(R.string.selftest_ctl_apt_is_running_in_run, distro.displayName))
         try {
             val targetArch = LinuxTools.targetArch(app) ?: com.tml.pockethoster.linux.GuestArch.ARM64
-            val dotnet = LinuxTools.dotnet8(installed, targetArch)
+            val dotnet = LinuxTools.dotnetAny(installed, targetArch)
             val checkDir = runCatching { LinuxTools.runtimeCheckDir(app) }.getOrNull()
             val binds = listOfNotNull(
                 dotnet?.let { DotnetProbe.bind(File(app.filesDir, it.relativePath)) },

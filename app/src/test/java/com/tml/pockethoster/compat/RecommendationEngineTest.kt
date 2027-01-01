@@ -283,12 +283,18 @@ class RecommendationEngineTest {
 
     @Test
     fun installedRuntimeconfigOverridesResearchedTarget() {
-        val r = engine.recommend(
+        val unoffered = engine.recommend(
+            input(selected = "2026.06.3.6", installed = listOf(installed(ComponentId.TMODLOADER_SERVER, "2026.06.3.6", requiredDotnet = "7.0.0"))),
+        )
+        assertEquals("7.0", unoffered.runtimeVersion)
+        assertEquals(CompatStatus.UNSUPPORTED, unoffered.selectedStatus)
+        assertEquals(ComponentState.CANNOT_INSTALL, unoffered.component(RequiredKind.RUNTIME).state)
+
+        val net10 = engine.recommend(
             input(selected = "2026.06.3.6", installed = listOf(installed(ComponentId.TMODLOADER_SERVER, "2026.06.3.6", requiredDotnet = "10.0.0"))),
         )
-        assertEquals("10.0", r.runtimeVersion)
-        assertEquals(CompatStatus.UNSUPPORTED, r.selectedStatus)
-        assertEquals(ComponentState.CANNOT_INSTALL, r.component(RequiredKind.RUNTIME).state)
+        assertEquals("10.0", net10.runtimeVersion)
+        assertEquals(ComponentState.MISSING, net10.component(RequiredKind.RUNTIME).state)
     }
 
     @Test

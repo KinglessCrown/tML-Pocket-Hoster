@@ -53,6 +53,7 @@ object DesktopLaunchBuilder {
         configFile: File,
         os: DesktopOs,
         totalSystemRamBytes: Long = detectSystemRamBytes(),
+        netCompatDll: File? = null,
     ): DesktopProcessSpec {
         val tmlDll = File(tmlDir, "tModLoader.dll")
         val command = listOf(
@@ -79,9 +80,13 @@ object DesktopLaunchBuilder {
             env["DOTNET_GCConserveMemory"] = "7"
             env["DOTNET_GCHighMemPercent"] = "4B"
         }
+        env["DOTNET_ROLL_FORWARD"] = "Major"
         env["DOTNET_TieredPGO"] = "0"
         env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
         env["DOTNET_EnableWriteXorExecute"] = "1"
+        if (netCompatDll != null && netCompatDll.isFile) {
+            env["DOTNET_STARTUP_HOOKS"] = netCompatDll.absolutePath
+        }
 
         val limitMb = server.memoryLimitMb
         if (limitMb != null && limitMb > 0) {

@@ -2,9 +2,9 @@ using System;
 using System.Reflection;
 using System.Threading;
 
-[assembly: AssemblyVersion("10.0.0.0")]
-[assembly: AssemblyFileVersion("10.0.0.0")]
-[assembly: AssemblyInformationalVersion("10.0.0-pockethoster-compat")]
+[assembly: AssemblyVersion("11.0.0.0")]
+[assembly: AssemblyFileVersion("11.0.0.0")]
+[assembly: AssemblyInformationalVersion("11.0.0-pockethoster-compat")]
 
 namespace System.Runtime.CompilerServices
 {

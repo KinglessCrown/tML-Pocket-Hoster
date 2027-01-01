@@ -113,7 +113,7 @@ object WorkshopBridgeClient {
         }
         val targetArch = LinuxTools.targetArch(app)
         val installed = ManifestStore(InstallLayout(app.filesDir)).loadAll().filter { File(app.filesDir, it.relativePath).isDirectory }
-        if (LinuxTools.dotnet8(installed, targetArch) == null) {
+        if (LinuxTools.dotnetAny(installed, targetArch) == null) {
             return AppStrings.get(R.string.workshop_needs_dotnet, targetArch?.dotnetRid ?: "linux-arm")
         }
         return null

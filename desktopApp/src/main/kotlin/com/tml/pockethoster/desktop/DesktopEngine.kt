@@ -278,12 +278,22 @@ class DesktopEngine(
                         return
                     }
                     appendLine("[Pocket Hoster] ${resString(Res.string.dengl_checking_dotnet)}", scope = scope)
-                    val dotnetBin = installers.ensureDotnet8 { p ->
+                    val requiredChannel = installers.detectRequiredDotnetChannel(paths.tmlDir)
+                    val dotnetBin = installers.ensureDotnet(requiredChannel) { p ->
                         if (p.bytesTotal > 0L) {
                             val pct = ((p.bytesDone * 100L) / p.bytesTotal).toInt().coerceIn(0, 100)
                             appendLine("[Pocket Hoster] ${resString(Res.string.dengl_downloading_dotnet, pct)}", scope = scope)
                         }
                     }
+                    fun extractRuntimeDll(resourcePath: String, fileName: String): File? = runCatching {
+                        val stream = DesktopEngine::class.java.getResourceAsStream(resourcePath) ?: return@runCatching null
+                        val dest = File(paths.runtimesDir, fileName)
+                        dest.parentFile?.mkdirs()
+                        stream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
+                        dest.takeIf { it.isFile && it.length() > 0L }
+                    }.getOrNull()
+                    val net10Facade = extractRuntimeDll("/PocketHoster.Net10Runtime.dll", "PocketHoster.Net10Runtime.dll")
+                    val netCompatDll = extractRuntimeDll("/PocketHoster.NetCompat.dll", "PocketHoster.NetCompat.dll")
                     val systemRamBytes = DesktopLaunchBuilder.detectSystemRamBytes()
                     val gcProfile = if (DesktopLaunchBuilder.isLowRamHost(systemRamBytes)) {
                         resString(Res.string.dengl_gc_low_ram)
@@ -291,6 +301,7 @@ class DesktopEngine(
                         resString(Res.string.dengl_gc_server)
                     }
                     appendLine("[Pocket Hoster] ${resString(Res.string.dengl_launching_tml, gcProfile, dotnetBin.absolutePath)}", scope = scope)
+                    appendLine("[Pocket Hoster] NetCompat: ${if (netCompatDll != null) "enabled" else "not bundled"} · Net10Facade: ${if (net10Facade != null) "ready" else "absent"} · channel=$requiredChannel", scope = scope)
                     DesktopLaunchBuilder.buildTmlLaunch(
                         server = server,
                         dotnetBinary = dotnetBin,
@@ -298,6 +309,7 @@ class DesktopEngine(
                         configFile = configFile,
                         os = paths.os,
                         totalSystemRamBytes = systemRamBytes,
+                        netCompatDll = netCompatDll,
                     )
                 }
                 ServerSoftware.TERRARIA -> {

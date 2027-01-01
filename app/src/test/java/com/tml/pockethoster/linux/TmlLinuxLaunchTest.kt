@@ -171,5 +171,6 @@ class TmlLinuxLaunchTest {
             netCompatGuestPath = TmlLinuxLaunch.NET_COMPAT_GUEST_PATH,
         )
         assertTrue("DOTNET_STARTUP_HOOKS=/opt/tml-pocket-hoster/shim/PocketHoster.NetCompat.dll" in inv.argv)
+        assertTrue("DOTNET_ROLL_FORWARD=Major" in inv.argv)
     }
 }

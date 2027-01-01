@@ -84,7 +84,7 @@ class AndroidAwgModInjector(
         val targetArch = LinuxTools.targetArch(appContext) ?: GuestArch.ARM64
         val layout = InstallLayout(appContext.filesDir)
         val installed = ManifestStore(layout).loadAll().filter { File(appContext.filesDir, it.relativePath).isDirectory }
-        return LinuxTools.dotnet8(installed, targetArch) != null
+        return LinuxTools.dotnetAny(installed, targetArch) != null
     }
 
     fun cancelActiveInjection() {
@@ -218,12 +218,17 @@ class AndroidAwgModInjector(
         val is32Bit = !targetArch.is64Bit
         val layout = InstallLayout(appContext.filesDir)
         val installed = ManifestStore(layout).loadAll().filter { File(appContext.filesDir, it.relativePath).isDirectory }
-        val dotnet = LinuxTools.dotnet8(installed, targetArch)
-            ?: return AndroidAwgResult.Failed(AppStrings.get(R.string.host_dotnet_not_installed, targetArch.dotnetRid))
-        val dotnetDir = File(appContext.filesDir, dotnet.relativePath)
-
         val tml = TmlPackageManager(appContext).resolveTmlVersion(server.version)
             ?: return AndroidAwgResult.Failed(AppStrings.get(R.string.host_no_tml_package))
+
+        val requiredChannel = runCatching {
+            val cfg = File(tml.installDir, "tModLoader.runtimeconfig.json")
+            if (cfg.isFile) com.tml.pockethoster.install.InstallationManager.parseRuntimeConfig(cfg.readText()) else null
+        }.getOrNull()?.let(com.tml.pockethoster.install.InstallationsOverview::channelOfVersion)
+            ?: com.tml.pockethoster.install.DotnetSource.CHANNEL
+        val dotnet = LinuxTools.dotnetForChannel(installed, preferredChannel = requiredChannel, targetArch = targetArch, allowFallback = true)
+            ?: return AndroidAwgResult.Failed(AppStrings.get(R.string.host_dotnet_not_installed, targetArch.dotnetRid))
+        val dotnetDir = File(appContext.filesDir, dotnet.relativePath)
 
         val startMs = System.currentTimeMillis()
 

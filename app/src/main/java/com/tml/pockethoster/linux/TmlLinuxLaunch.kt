@@ -78,6 +78,7 @@ object TmlLinuxLaunch {
         "DOTNET_gcServer" to "0",
         "DOTNET_GCConserveMemory" to gcConserveMemoryLevel(totalRamBytes, is32Bit),
         "DOTNET_GCHighMemPercent" to "0x4B",
+        "DOTNET_ROLL_FORWARD" to "Major",
         "DOTNET_TieredPGO" to "0",
         "DOTNET_CLI_TELEMETRY_OPTOUT" to "1",
         "DOTNET_NOLOGO" to "1",
@@ -194,6 +195,8 @@ object TmlLinuxLaunch {
             appendLine("for f in /data /system/build.prop; do if [ -e \"${'$'}f\" ]; then echo \"${'$'}P Guest sees ${'$'}f: yes\"; else echo \"${'$'}P Guest sees ${'$'}f: no\"; fi; done")
             appendLine("S='$SHIM_GUEST_PATH'")
             appendLine("if [ -r \"${'$'}S\" ]; then echo \"${'$'}P Shim present: ${'$'}S\"; else echo \"${'$'}P Shim MISSING: ${'$'}S\"; fi")
+            appendLine("if [ -r '$NET_COMPAT_GUEST_PATH' ]; then echo \"${'$'}P NetCompat hook present: $NET_COMPAT_GUEST_PATH\"; else echo \"${'$'}P NetCompat hook absent (not bundled in this build)\"; fi")
+            appendLine("if [ -r '$SHIM_GUEST_DIR/$NET10_RUNTIME_FILE' ]; then echo \"${'$'}P Net10Runtime facade present: $SHIM_GUEST_DIR/$NET10_RUNTIME_FILE\"; else echo \"${'$'}P Net10Runtime facade absent\"; fi")
             // Preload the shim into a tiny program: its constructor prints "[hide_android] active",
             // a failed preload makes ld.so print "ERROR: ld.so: object … cannot be preloaded".
             appendLine("LD_PRELOAD=\"${'$'}S\" $HIDE_ANDROID_DEBUG=1 /bin/true 2>&1 | sed \"s|^|${'$'}P Shim preload: |\"")

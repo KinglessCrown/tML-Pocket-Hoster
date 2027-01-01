@@ -232,7 +232,7 @@ object ReadinessEngine {
             detectedRuntime = dotnet?.let { ".NET ${it.version}" }
             exactRuntime = dotnet?.version
             checks += when {
-                channel != "8.0" -> ReadinessCheck("runtime", ".NET $channel", CheckStatus.UNSUPPORTED, AppStrings.get(R.string.readiness_this_tmodloader_needs_net_the, channel))
+                channel !in com.tml.pockethoster.install.DotnetSource.CHANNELS -> ReadinessCheck("runtime", ".NET $channel", CheckStatus.UNSUPPORTED, AppStrings.get(R.string.readiness_this_tmodloader_needs_net_the, channel))
                 dotnet == null -> ReadinessCheck("runtime", AppStrings.get(R.string.readiness_net_8_runtime), CheckStatus.MISSING, AppStrings.get(R.string.readiness_no_net_8_runtime_is, need?.let { " ≥ $it" } ?: ""))
                 else -> ReadinessCheck("runtime", ".NET ${dotnet.version}", CheckStatus.PASSED, AppStrings.get(R.string.readiness_installed_and_shared_by_all))
             }
